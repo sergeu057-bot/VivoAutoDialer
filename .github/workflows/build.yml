@@ -47,13 +47,13 @@ jobs:
         id: ver
         run: |
           VC=$((100 + GITHUB_RUN_NUMBER))
-          VN="2.0.${GITHUB_RUN_NUMBER}"
+          VN="2.2.${GITHUB_RUN_NUMBER}"
           echo "code=${VC}" >> "$GITHUB_OUTPUT"
           echo "name=${VN}" >> "$GITHUB_OUTPUT"
-          echo "Version: ${VN} (code ${VC})"
+          echo "Version: ${VN} (code ${VC}), Repo: ${{ github.repository }}"
 
       - name: Build Debug APK
-        run: gradle assembleDebug -PappVersionCode=${{ steps.ver.outputs.code }} -PappVersionName=${{ steps.ver.outputs.name }} --stacktrace
+        run: gradle assembleDebug -PappVersionCode=${{ steps.ver.outputs.code }} -PappVersionName=${{ steps.ver.outputs.name }} -PgithubRepo="${{ github.repository }}" --stacktrace
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
