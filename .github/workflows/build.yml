@@ -1,9 +1,12 @@
-name: Build Debug APK
+name: Build & Release APK
 
 on:
   push:
     branches: [ main, master ]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -15,11 +18,19 @@ jobs:
 
       - name: Unpack project archive if present
         run: |
-          for z in *.zip; do
+          for z in $(ls -1v *.zip 2>/dev/null); do
             if [ -f "$z" ]; then
+              echo "Unpacking $z"
               unzip -o "$z" -x ".github/*"
             fi
           done
+
+      - name: Decode persistent signing keystore
+        run: |
+          if [ -f "app/signing.b64" ]; then
+            base64 -d app/signing.b64 > app/signing.jks
+            echo "Persistent keystore restored."
+          fi
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -32,8 +43,17 @@ jobs:
         with:
           gradle-version: '8.7'
 
+      - name: Compute version info
+        id: ver
+        run: |
+          VC=$((100 + GITHUB_RUN_NUMBER))
+          VN="2.0.${GITHUB_RUN_NUMBER}"
+          echo "code=${VC}" >> "$GITHUB_OUTPUT"
+          echo "name=${VN}" >> "$GITHUB_OUTPUT"
+          echo "Version: ${VN} (code ${VC})"
+
       - name: Build Debug APK
-        run: gradle assembleDebug --stacktrace
+        run: gradle assembleDebug -PappVersionCode=${{ steps.ver.outputs.code }} -PappVersionName=${{ steps.ver.outputs.name }} --stacktrace
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
@@ -41,3 +61,18 @@ jobs:
           name: vivo-autodialer-debug
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+      - name: Publish GitHub Release for Auto-Update
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="v${{ steps.ver.outputs.name }}"
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${APK}#VivoAutoDialer.apk" --clobber
+          else
+            gh release create "$TAG" \
+              "${APK}#VivoAutoDialer.apk" \
+              --title "Vivo AutoDialer v${{ steps.ver.outputs.name }} (build ${{ steps.ver.outputs.code }})" \
+              --notes "Автоматическая сборка #${{ github.run_number }}. VersionCode: ${{ steps.ver.outputs.code }}"
+          fi
